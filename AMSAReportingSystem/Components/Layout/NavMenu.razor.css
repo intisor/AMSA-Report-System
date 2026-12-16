@@ -103,3 +103,62 @@
         overflow-y: auto;
     }
 }
+
+.workspace-nav {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.workspace-nav ::deep .nav-section-label {
+    padding: 0 11px;
+    color: #9ab0a6;
+    font-size: 9px;
+    font-weight: 750;
+    letter-spacing: 1.15px;
+}
+
+.workspace-nav ::deep .nav-section-spaced { margin-top: 25px; }
+
+.workspace-nav ::deep .workspace-link {
+    position: relative;
+    display: flex;
+    min-height: 43px;
+    align-items: center;
+    gap: 12px;
+    padding: 0 12px;
+    border-radius: 7px;
+    color: #d3e0da;
+    font-size: 13px;
+    font-weight: 550;
+    text-decoration: none;
+    transition: background-color 140ms ease, color 140ms ease;
+}
+
+.workspace-nav ::deep .workspace-link:hover { color: white; background: rgba(255,255,255,.08); }
+.workspace-nav ::deep .workspace-link.active { color: white; background: rgba(255,255,255,.12); font-weight: 700; }
+.workspace-nav ::deep .workspace-link.active::before { position: absolute; top: 10px; bottom: 10px; left: 0; width: 3px; border-radius: 2px; background: #d98958; content: ""; }
+.workspace-nav ::deep .nav-marker { width: 7px; height: 7px; border: 1.5px solid #91aa9e; border-radius: 2px; }
+.workspace-nav ::deep .workspace-link.active .nav-marker { border-color: #e8a178; background: #e8a178; }
+
+.workspace-nav ::deep .sidebar-account {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: auto;
+    padding: 14px 3px 4px;
+    border-top: 1px solid rgba(255,255,255,.14);
+}
+
+.workspace-nav ::deep .account-avatar { display: grid; width: 34px; height: 34px; flex: 0 0 auto; place-items: center; border: 1px solid rgba(255,255,255,.3); border-radius: 50%; color: white; font-size: 11px; font-weight: 750; }
+.workspace-nav ::deep .account-details { display: grid; min-width: 0; flex: 1; gap: 2px; }
+.workspace-nav ::deep .account-details strong { overflow: hidden; color: white; font-size: 11px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-nav ::deep .account-details span { color: #aec0b7; font-size: 10px; }
+.workspace-nav ::deep .account-logout { padding: 5px 0 5px 5px; border: 0; background: transparent; color: #d9e3de; font-size: 10px; }
+.workspace-nav ::deep .account-logout:hover { color: white; text-decoration: underline; }
+
+@media (prefers-reduced-motion: reduce) {
+    .workspace-nav ::deep .workspace-link { transition: none; }
+}

@@ -1,188 +1,189 @@
+using AMSAReportingSystem.Data.Entities;
+
 namespace AMSAReportingSystem.Services;
 
-/// <summary>
-/// Authentication service that integrates with AMSA API
-/// Replaces MockAuthService with real app-to-app authentication
-/// </summary>
-public class AmSaAuthService
+public class TajneedAuthService
 {
-    private readonly IAmSaApiClient _apiClient;
-    private readonly ILogger<AmSaAuthService> _logger;
-    private string? _cachedToken;
-    private DateTime _tokenExpiry;
+    private readonly ITajneedApiClient _apiClient;
+    private readonly ILogger<TajneedAuthService> _logger;
 
-    public AmSaAuthService(IAmSaApiClient apiClient, ILogger<AmSaAuthService> logger)
+    public TajneedAuthService(ITajneedApiClient apiClient, ILogger<TajneedAuthService> logger)
     {
         _apiClient = apiClient;
         _logger = logger;
-        _tokenExpiry = DateTime.UtcNow;
     }
 
-    /// <summary>
-    /// Authenticate member and get JWT token from AMSA API
-    /// Uses app-to-app authentication model
-    /// </summary>
-    public async Task<AuthContext?> AuthenticateAsync(string mkanId, CancellationToken ct = default)
+    public async Task<AuthContext> AuthenticateAsync(
+        string memberNo,
+        string password,
+        CancellationToken ct = default)
+    {
+        var authentication = RequireSuccess(
+            await _apiClient.AuthenticateAsync(memberNo, password, ct),
+            "Authentication failed.");
+
+        var profile = RequireSuccess(
+            await _apiClient.GetCurrentUserProfileAsync(authentication.AccessToken, ct),
+            "Unable to load the authenticated member profile.");
+
+        var tokenExpiry = GetTokenExpiry(authentication.ExpiresIn);
+        var roles = profile.UserRoles
+            .Select(role => $"{role.Role.Name}:{role.PermissionLevel}")
+            .ToList();
+
+        _logger.LogInformation(
+            "Authenticated Tajneed member {MemberId} with {RoleCount} role assignments",
+            profile.Id,
+            roles.Count);
+
+        return new AuthContext
+        {
+            MemberId = profile.Id,
+            MemberNo = profile.MemberNo,
+            FirstName = profile.FirstName,
+            LastName = profile.LastName,
+            Email = profile.Email,
+            UnitCode = profile.Unit,
+            StateName = profile.State,
+            AccessToken = authentication.AccessToken,
+            RefreshToken = authentication.RefreshToken,
+            TokenExpiry = tokenExpiry,
+            Roles = roles,
+            Permissions = authentication.Permissions.ToList()
+        };
+    }
+
+    public async Task<AuthContext> RefreshAsync(AuthContext currentUser, CancellationToken ct = default)
+    {
+        var refreshedToken = RequireSuccess(
+            await _apiClient.RefreshTokenAsync(currentUser.RefreshToken, ct),
+            "Unable to refresh the Tajneed access token.");
+
+        var profile = RequireSuccess(
+            await _apiClient.GetCurrentUserProfileAsync(refreshedToken.AccessToken, ct),
+            "Unable to load the authenticated member profile.");
+
+        return new AuthContext
+        {
+            MemberId = profile.Id,
+            MemberNo = profile.MemberNo,
+            FirstName = profile.FirstName,
+            LastName = profile.LastName,
+            Email = profile.Email,
+            UnitCode = profile.Unit,
+            StateName = profile.State,
+            AccessToken = refreshedToken.AccessToken,
+            RefreshToken = refreshedToken.RefreshToken,
+            TokenExpiry = GetTokenExpiry(refreshedToken.ExpiresIn),
+            Roles = profile.UserRoles
+                .Select(role => $"{role.Role.Name}:{role.PermissionLevel}")
+                .ToList(),
+            Permissions = currentUser.Permissions
+        };
+    }
+
+    private static T RequireSuccess<T>(Result<T> result, string fallbackMessage)
+        where T : class
+    {
+        if (result.IsSuccess && result.Data is not null)
+        {
+            return result.Data;
+        }
+
+        throw new InvalidOperationException(result.ErrorMessage ?? fallbackMessage);
+    }
+
+    private static DateTime GetTokenExpiry(long expiresIn)
     {
         try
         {
-            _logger.LogInformation("Authenticating member {MkanId} via AMSA API", mkanId);
-
-            // Request token from AMSA API with standard scopes
-            var scopes = new[] { "member:read", "organization:read" };
-            var tokenResult = await _apiClient.GenerateTokenAsync(mkanId, scopes, ct);
-
-            if (!tokenResult.IsSuccess || tokenResult.Data == null)
-            {
-                _logger.LogWarning("Token generation failed for member {MkanId}: {Error}", mkanId, tokenResult.ErrorMessage);
-                return null;
-            }
-
-            // Get member details from AMSA API
-            var memberResult = await _apiClient.GetMemberByMkanAsync(mkanId, ct);
-
-            if (!memberResult.IsSuccess || memberResult.Data == null)
-            {
-                _logger.LogWarning("Failed to fetch member details for {MkanId}: {Error}", mkanId, memberResult.ErrorMessage);
-                return null;
-            }
-
-            var member = memberResult.Data;
-
-            // Create auth context with token and member details
-            var authContext = new AuthContext
-            {
-                MemberId = member.MemberId,
-                MkanId = member.MkanId,
-                FirstName = member.FirstName,
-                LastName = member.LastName,
-                Email = member.Email,
-                UnitId = member.Hierarchy.UnitId,
-                UnitName = member.Hierarchy.UnitName,
-                StateId = member.Hierarchy.StateId,
-                StateName = member.Hierarchy.StateName,
-                Token = tokenResult.Data.Token,
-                TokenExpiry = DateTime.UtcNow.AddSeconds(tokenResult.Data.ExpiresIn),
-                Roles = member.Roles.Select(r => $"{r.DepartmentName}:{r.LevelType}").ToList()
-            };
-
-            // Cache token for potential reuse
-            _cachedToken = authContext.Token;
-            _tokenExpiry = authContext.TokenExpiry;
-
-            _logger.LogInformation("Successfully authenticated member {FirstName} {LastName} ({MkanId})", 
-                member.FirstName, member.LastName, mkanId);
-
-            return authContext;
+            return DateTimeOffset.FromUnixTimeSeconds(expiresIn).UtcDateTime;
         }
-        catch (Exception ex)
+        catch (ArgumentOutOfRangeException ex)
         {
-            _logger.LogError(ex, "Error authenticating member {MkanId}", mkanId);
-            return null;
+            throw new InvalidOperationException("Tajneed API returned an invalid token expiry.", ex);
         }
-    }
-
-    /// <summary>
-    /// Get cached token if still valid
-    /// </summary>
-    public string? GetCachedToken()
-    {
-        if (!string.IsNullOrEmpty(_cachedToken) && DateTime.UtcNow < _tokenExpiry)
-        {
-            return _cachedToken;
-        }
-
-        _cachedToken = null;
-        return null;
-    }
-
-    /// <summary>
-    /// Refresh authentication context (re-authenticate with AMSA API)
-    /// </summary>
-    public async Task<AuthContext?> RefreshAsync(string mkanId, CancellationToken ct = default)
-    {
-        _logger.LogInformation("Refreshing authentication for member {MkanId}", mkanId);
-        return await AuthenticateAsync(mkanId, ct);
     }
 }
 
-/// <summary>
-/// Authentication context containing member details and JWT token
-/// Maps from AMSA API member response to Reporting System user context
-/// </summary>
 public class AuthContext
 {
-    public int MemberId { get; set; }
-    public required string MkanId { get; set; }
+    private static readonly IReadOnlyDictionary<string, DepartmentType> DepartmentRoleMap =
+        new Dictionary<string, DepartmentType>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Financial Secretary"] = DepartmentType.Finance,
+        ["Health"] = DepartmentType.Health,
+        ["Publicity"] = DepartmentType.General,
+        ["Secondary School Coordinator"] = DepartmentType.SecondarySchool,
+        ["Sport"] = DepartmentType.Sport,
+        ["Tabligh"] = DepartmentType.Tabligh,
+        ["Tajneed"] = DepartmentType.Tajneed,
+        ["Taleem/Tarbiyyah"] = DepartmentType.Taleem,
+        ["Welfare Secretary"] = DepartmentType.Welfare
+    };
+
+    public Guid MemberId { get; set; }
+    public required string MemberNo { get; set; }
     public required string FirstName { get; set; }
     public required string LastName { get; set; }
     public required string Email { get; set; }
-    public int UnitId { get; set; }
-    public required string UnitName { get; set; }
-    public int StateId { get; set; }
+    public required string UnitCode { get; set; }
     public required string StateName { get; set; }
-    public required string Token { get; set; }
+    public required string AccessToken { get; set; }
+    public required string RefreshToken { get; set; }
     public DateTime TokenExpiry { get; set; }
-
-    /// <summary>
-    /// Roles in format "DepartmentName:LevelType"
-    /// </summary>
     public required List<string> Roles { get; set; }
+    public required List<string> Permissions { get; set; }
 
-    /// <summary>
-    /// Check if token is still valid
-    /// </summary>
     public bool IsTokenValid => DateTime.UtcNow < TokenExpiry;
+    public bool IsAuthenticated => IsTokenValid && !string.IsNullOrWhiteSpace(AccessToken);
+    public bool CanViewUsers => Permissions.Any(
+        permission => permission.Equals("CanViewUsers", StringComparison.OrdinalIgnoreCase));
+    public string FullName => $"{FirstName} {LastName}";
 
-    /// <summary>
-    /// Check if user is authenticated (has valid token)
-    /// </summary>
-    public bool IsAuthenticated => IsTokenValid && !string.IsNullOrEmpty(Token);
+    public bool IsDepartmentOfficer => GetDepartmentAssignments().Count > 0;
 
-    /// <summary>
-    /// Get display name for member
-    /// </summary>
-    public string GetDisplayName() => $"{FirstName} {LastName}";
+    public bool IsUnitPresident => HasAssignment("President", "Unit");
+    public bool IsStateGS => HasAssignment("General Secretary", "State");
+    public bool IsStatePresident => HasAssignment("President", "State");
+    public bool IsNationalGS => HasAssignment("General Secretary", "National");
+    public bool IsNationalLeadership =>
+        IsNationalGS ||
+        HasAssignment("President", "National") ||
+        HasAssignment("Vice President", "National") ||
+        HasAssignment("Admin", "National");
 
-    /// <summary>
-    /// Get full name
-    /// </summary>
-    public string FullName => GetDisplayName();
+    public bool HasRole(string role) => Roles.Any(
+        assignment => GetRoleName(assignment).Equals(role, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>
-    /// Check if member has specific role (case-insensitive)
-    /// </summary>
-    public bool HasRole(string role) => Roles.Any(r => r.Equals(role, StringComparison.OrdinalIgnoreCase));
+    public IReadOnlyList<DepartmentType> GetDepartmentAssignments() =>
+        Roles
+            .Where(role => IsAtLevel(role, "Unit"))
+            .Select(role => DepartmentRoleMap.TryGetValue(GetRoleName(role), out var department)
+                ? (DepartmentType?)department
+                : null)
+            .Where(department => department.HasValue)
+            .Select(department => department!.Value)
+            .Distinct()
+            .ToArray();
 
-    /// <summary>
-    /// Check if user is a department officer
-    /// </summary>
-    public bool IsDepartmentOfficer => Roles.Any(r => r.EndsWith(":DepartmentOfficer", StringComparison.OrdinalIgnoreCase));
+    public string GetDisplayName() => FullName;
 
-    /// <summary>
-    /// Check if user is a unit president
-    /// </summary>
-    public bool IsUnitPresident => Roles.Any(r => r.EndsWith(":UnitPresident", StringComparison.OrdinalIgnoreCase));
+    private bool HasAssignment(string role, string level) =>
+        Roles.Any(assignment =>
+            GetRoleName(assignment).Equals(role, StringComparison.OrdinalIgnoreCase) &&
+            IsAtLevel(assignment, level));
 
-    /// <summary>
-    /// Check if user is a state general secretary
-    /// </summary>
-    public bool IsStateGS => Roles.Any(r => r.EndsWith(":StateGS", StringComparison.OrdinalIgnoreCase));
+    private static bool IsAtLevel(string assignment, string level)
+    {
+        var separatorIndex = assignment.LastIndexOf(':');
+        return separatorIndex >= 0 &&
+               assignment[(separatorIndex + 1)..].Equals(level, StringComparison.OrdinalIgnoreCase);
+    }
 
-    /// <summary>
-    /// Check if user is a state president
-    /// </summary>
-    public bool IsStatePresident => Roles.Any(r => r.EndsWith(":StatePresident", StringComparison.OrdinalIgnoreCase));
-
-    /// <summary>
-    /// Check if user is national general secretary
-    /// </summary>
-    public bool IsNationalGS => Roles.Any(r => r.EndsWith(":NationalGS", StringComparison.OrdinalIgnoreCase));
-
-    /// <summary>
-    /// Check if user is in national leadership
-    /// </summary>
-    public bool IsNationalLeadership => Roles.Any(r => r.EndsWith(":National", StringComparison.OrdinalIgnoreCase) || 
-                                                        r.EndsWith(":NationalGS", StringComparison.OrdinalIgnoreCase) ||
-                                                        r.EndsWith(":NationalPresident", StringComparison.OrdinalIgnoreCase));
+    private static string GetRoleName(string assignment)
+    {
+        var separatorIndex = assignment.LastIndexOf(':');
+        return separatorIndex >= 0 ? assignment[..separatorIndex] : assignment;
+    }
 }

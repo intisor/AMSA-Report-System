@@ -24,16 +24,19 @@ public class StateReport
     // Presidential approval
     public string? PresidentialNote { get; set; }
     public DateTime? ApprovedByPresidentAt { get; set; }
-    public int? ApprovedByPresidentMemberId { get; set; }
+    public int? LegacyApprovedByPresidentMemberId { get; set; }
+    public Guid? ApprovedByPresidentMemberId { get; set; }
     
     // National acknowledgment
     public string? NationalNote { get; set; }
     public DateTime? AcknowledgedByNationalAt { get; set; }
-    public int? AcknowledgedByNationalMemberId { get; set; }
+    public int? LegacyAcknowledgedByNationalMemberId { get; set; }
+    public Guid? AcknowledgedByNationalMemberId { get; set; }
     
     // Submission tracking
     public DateTime? SubmittedAt { get; set; }
-    public int? SubmittedByMemberId { get; set; }
+    public int? LegacySubmittedByMemberId { get; set; }
+    public Guid? SubmittedByMemberId { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 
@@ -83,7 +86,8 @@ public class StateReportAttachment
     public string FilePath { get; set; } = string.Empty;
     public string FileType { get; set; } = string.Empty;
     public long FileSizeBytes { get; set; }
-    public int UploadedByMemberId { get; set; }
+    public int LegacyUploadedByMemberId { get; set; }
+    public Guid? UploadedByMemberId { get; set; }
     public DateTime UploadedAt { get; set; } = DateTime.UtcNow;
 
     // Foreign key
@@ -97,7 +101,8 @@ public class StateReportActivityLog
 {
     public int Id { get; set; }
     public int StateReportId { get; set; }
-    public int ActionByMemberId { get; set; }
+    public int LegacyActionByMemberId { get; set; }
+    public Guid? ActionByMemberId { get; set; }
     public string Action { get; set; } = string.Empty; // "Submitted", "PresidentApproved", etc.
     public string? Notes { get; set; }
     public DateTime ActionAt { get; set; } = DateTime.UtcNow;

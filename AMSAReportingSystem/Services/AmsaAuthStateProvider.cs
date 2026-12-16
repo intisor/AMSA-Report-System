@@ -9,59 +9,51 @@ namespace AMSAReportingSystem.Services;
 /// </summary>
 public class AmsaAuthStateProvider : AuthenticationStateProvider
 {
-    private readonly AmSaAuthService _authService;
+    private static readonly TimeSpan TokenRefreshThreshold = TimeSpan.FromMinutes(1);
+
+    private readonly TajneedAuthService _authService;
     private readonly ILogger<AmsaAuthStateProvider> _logger;
+    private readonly SemaphoreSlim _authLock = new(1, 1);
     private AuthContext? _currentUser;
 
-    public AmsaAuthStateProvider(AmSaAuthService authService, ILogger<AmsaAuthStateProvider> logger)
+    public AmsaAuthStateProvider(TajneedAuthService authService, ILogger<AmsaAuthStateProvider> logger)
     {
         _authService = authService;
         _logger = logger;
     }
 
-    public override async Task<AuthenticationState> GetAuthenticationStateAsync()
+    public override Task<AuthenticationState> GetAuthenticationStateAsync()
     {
-        if (_currentUser == null)
+        if (_currentUser?.IsAuthenticated == true)
         {
-            // Try to restore from session/localStorage
-            _currentUser = await RestoreAuthStateAsync();
+            return Task.FromResult(new AuthenticationState(CreateClaimsPrincipal(_currentUser)));
         }
 
-        if (_currentUser != null && _currentUser.IsTokenValid)
-        {
-            return new AuthenticationState(CreateClaimsPrincipal(_currentUser));
-        }
-
-        return new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity()));
+        return Task.FromResult(
+            new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity())));
     }
 
     /// <summary>
     /// Authenticate user with AMSA API
     /// </summary>
-    public async Task LoginAsync(string mkanId, CancellationToken ct = default)
+    public async Task LoginAsync(string memberNo, string password, CancellationToken ct = default)
     {
+        await _authLock.WaitAsync(ct);
         try
         {
-            _logger.LogInformation("Login attempt for MKAN ID: {MkanId}", mkanId);
-
-            var result = await _authService.AuthenticateAsync(mkanId, ct);
-
-            if (result == null)
-            {
-                _logger.LogWarning("Authentication failed for MKAN ID: {MkanId}", mkanId);
-                throw new InvalidOperationException("Authentication failed. Please check your MKAN ID.");
-            }
-
-            _currentUser = result;
-            _logger.LogInformation("User {FirstName} {LastName} logged in successfully", result.FirstName, result.LastName);
-
-            // Notify Blazor of auth state change
+            _logger.LogInformation("Login attempt through Tajneed");
+            _currentUser = await _authService.AuthenticateAsync(memberNo, password, ct);
+            _logger.LogInformation("Tajneed member {MemberId} logged in successfully", _currentUser.MemberId);
             NotifyAuthenticationStateChanged(GetAuthenticationStateAsync());
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error during login for MKAN ID: {MkanId}", mkanId);
+            _logger.LogError(ex, "Tajneed login failed");
             throw;
+        }
+        finally
+        {
+            _authLock.Release();
         }
     }
 
@@ -70,31 +62,80 @@ public class AmsaAuthStateProvider : AuthenticationStateProvider
     /// </summary>
     public async Task LogoutAsync()
     {
-        if (_currentUser != null)
+        await _authLock.WaitAsync();
+        try
         {
-            _logger.LogInformation("User {FirstName} {LastName} logged out", _currentUser.FirstName, _currentUser.LastName);
-        }
+            if (_currentUser != null)
+            {
+                _logger.LogInformation(
+                    "User {MemberId} logged out",
+                    _currentUser.MemberId);
+            }
 
-        _currentUser = null;
-        await Task.CompletedTask;
-        NotifyAuthenticationStateChanged(GetAuthenticationStateAsync());
+            _currentUser = null;
+            NotifyAuthenticationStateChanged(GetAuthenticationStateAsync());
+        }
+        finally
+        {
+            _authLock.Release();
+        }
     }
 
     /// <summary>
     /// Get current authenticated user context
     /// </summary>
-    public AuthContext? GetCurrentUser() => _currentUser;
+    public AuthContext? GetCurrentUser() =>
+        _currentUser?.IsAuthenticated == true ? _currentUser : null;
 
-    /// <summary>
-    /// Restore auth state from persistent storage
-    /// Currently in-memory only; extend with localStorage/session as needed
-    /// </summary>
-    private async Task<AuthContext?> RestoreAuthStateAsync()
+    public async Task<AuthContext?> GetCurrentUserAsync(
+        bool forceRefresh = false,
+        CancellationToken ct = default)
     {
-        // In a real app, check localStorage for JWT and validate
-        // For now, return null to require re-login
-        await Task.CompletedTask;
-        return null;
+        var currentUser = _currentUser;
+        if (currentUser is null)
+        {
+            return null;
+        }
+
+        if (!forceRefresh && currentUser.TokenExpiry > DateTime.UtcNow.Add(TokenRefreshThreshold))
+        {
+            return currentUser;
+        }
+
+        await _authLock.WaitAsync(ct);
+        try
+        {
+            if (_currentUser is null)
+            {
+                return null;
+            }
+
+            if (forceRefresh &&
+                !string.Equals(_currentUser.AccessToken, currentUser.AccessToken, StringComparison.Ordinal))
+            {
+                return _currentUser;
+            }
+
+            if (!forceRefresh && _currentUser.TokenExpiry > DateTime.UtcNow.Add(TokenRefreshThreshold))
+            {
+                return _currentUser;
+            }
+
+            _currentUser = await _authService.RefreshAsync(_currentUser, ct);
+            NotifyAuthenticationStateChanged(GetAuthenticationStateAsync());
+            return _currentUser;
+        }
+        catch (InvalidOperationException ex)
+        {
+            _logger.LogWarning(ex, "Tajneed session refresh failed; requiring the member to sign in again");
+            _currentUser = null;
+            NotifyAuthenticationStateChanged(GetAuthenticationStateAsync());
+            return null;
+        }
+        finally
+        {
+            _authLock.Release();
+        }
     }
 
     /// <summary>
@@ -107,21 +148,26 @@ public class AmsaAuthStateProvider : AuthenticationStateProvider
         {
             new Claim(ClaimTypes.NameIdentifier, user.MemberId.ToString()),
             new Claim(ClaimTypes.Name, user.GetDisplayName()),
-            new Claim("mkanId", user.MkanId),
+            new Claim("memberNo", user.MemberNo),
             new Claim("firstName", user.FirstName),
             new Claim("lastName", user.LastName),
             new Claim("email", user.Email),
-            new Claim("unitId", user.UnitId.ToString()),
-            new Claim("unitName", user.UnitName),
-            new Claim("stateId", user.StateId.ToString()),
+            new Claim("unitCode", user.UnitCode),
             new Claim("stateName", user.StateName),
-            new Claim("token", user.Token),
         };
 
         // Add role claims for each role the user has
         foreach (var role in user.Roles)
         {
-            claims.Add(new Claim(ClaimTypes.Role, role));
+            var separatorIndex = role.LastIndexOf(':');
+            claims.Add(new Claim(
+                ClaimTypes.Role,
+                separatorIndex >= 0 ? role[..separatorIndex] : role));
+        }
+
+        foreach (var permission in user.Permissions)
+        {
+            claims.Add(new Claim("permission", permission));
         }
 
         var identity = new ClaimsIdentity(claims, "amsa-auth");

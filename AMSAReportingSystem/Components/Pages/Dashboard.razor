@@ -1,75 +1,201 @@
 @page "/dashboard"
 @using Microsoft.AspNetCore.Components.Authorization
+@using AMSAReportingSystem.Data.Entities
 @using AMSAReportingSystem.Services
 @inject AuthenticationStateProvider AuthStateProvider
+@inject ReportWorkflowService Workflow
 @inject NavigationManager Nav
-@rendermode @(new InteractiveServerRenderMode(prerender: false))
-
-@if (CurrentUser == null)
+@if (CurrentUser is null)
 {
-    <div class="alert alert-warning">Loading user info...</div>
+    <div class="alert alert-secondary" role="status">Loading your reporting workspace…</div>
 }
 else
 {
-    <div class="dashboard-header">
-        <h1>Welcome, @CurrentUser.FirstName!</h1>
-        <p class="text-muted">@GetRoleDescription()</p>
-    </div>
+    <section class="overview-heading">
+        <div>
+            <p class="page-eyebrow">@CycleLabel</p>
+            <h1>Welcome, @CurrentUser.FirstName</h1>
+            <p class="overview-subtitle">@GetRoleDescription() <span>·</span> @GetScopeDescription()</p>
+        </div>
+        <a class="btn btn-primary" href="/reports">Open reports</a>
+    </section>
 
-    @if (CurrentUser.IsDepartmentOfficer)
+    @if (!string.IsNullOrWhiteSpace(LoadError))
     {
-        <DepartmentOfficerDashboard CurrentUser="@CurrentUser" />
+        <div class="alert alert-danger" role="alert">@LoadError</div>
     }
-    else if (CurrentUser.IsUnitPresident)
+
+    @if (CurrentCycle is null)
     {
-        <UnitPresidentDashboard CurrentUser="@CurrentUser" />
+        <section class="empty-workspace">
+            <span class="empty-index">01</span>
+            <div><h2>No reporting cycle is available</h2><p>Cycles are created automatically according to the monthly schedule.</p></div>
+        </section>
     }
-    else if (CurrentUser.IsStateGS || CurrentUser.IsStatePresident)
+    else if (!HasReportingAccess)
     {
-        <StateGSDashboard CurrentUser="@CurrentUser" />
-    }
-    else if (CurrentUser.IsNationalLeadership)
-    {
-        <NationalDashboard CurrentUser="@CurrentUser" />
+        <div class="alert alert-warning" role="status">Your Tajneed role is not configured for reporting access.</div>
     }
     else
     {
-        <div class="alert alert-warning">Your role is not yet configured for this system.</div>
+        <section class="metric-strip" aria-label="Cycle summary">
+            <div class="metric-item"><span>UNIT REPORTS</span><strong>@UnitReports.Count</strong><small>In your permitted scope</small></div>
+            @if (CanViewStateReports)
+            {
+                <div class="metric-item"><span>STATE REPORTS</span><strong>@StateReports.Count</strong><small>For this cycle</small></div>
+            }
+            <div class="metric-item"><span>SUBMITTED</span><strong>@SubmittedCount</strong><small>Reports past draft</small></div>
+            <div class="metric-item metric-attention"><span>@AttentionLabel</span><strong>@AttentionCount</strong><small>@AttentionDescription</small></div>
+        </section>
+
+        <div class="overview-grid">
+            <section class="overview-section">
+                <div class="section-heading">
+                    <div><p class="page-eyebrow">CURRENT CYCLE</p><h2>Recent unit reports</h2></div>
+                    <a href="/reports">View all</a>
+                </div>
+                @if (UnitReports.Count == 0)
+                {
+                    <div class="empty-workspace compact"><span class="empty-index">—</span><div><h3>No unit reports yet</h3><p>Open Reports to start or review a submission.</p></div></div>
+                }
+                else
+                {
+                    <div class="report-table-wrap">
+                        <table class="report-table">
+                            <thead><tr><th>UNIT</th><th>SUBMISSIONS</th><th>STATUS</th></tr></thead>
+                            <tbody>
+                                @foreach (var report in UnitReports.Take(6))
+                                {
+                                    <tr>
+                                        <td><strong>@report.Unit.Name</strong><small>@report.Unit.State.Name · @report.Unit.TajneedUnitCode</small></td>
+                                        <td>@report.DepartmentReports.Count(item => item.IsSubmitted) / 9</td>
+                                        <td><span class="status-pill @StatusClass(report.Status)">@StatusLabel(report.Status)</span></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </section>
+
+            <aside class="overview-section cycle-brief">
+                <p class="page-eyebrow">DEADLINE</p>
+                <h2>@CurrentCycle.CycleMonth</h2>
+                <div class="deadline-date">@CurrentCycle.SubmissionDeadline.ToString("dd MMM yyyy")</div>
+                <div class="cycle-rule"></div>
+                <p>@(CurrentCycle.IsLocked ? "This cycle is closed to submissions." : "Submissions are available until the deadline.")</p>
+                <a class="text-link" href="/reports">Open cycle workspace <span aria-hidden="true">→</span></a>
+            </aside>
+        </div>
+
+        @if (CanViewStateReports && StateReports.Count > 0)
+        {
+            <section class="overview-section state-overview">
+                <div class="section-heading"><div><p class="page-eyebrow">STATE WORKFLOW</p><h2>State reports</h2></div></div>
+                <div class="state-report-list">
+                    @foreach (var report in StateReports.Take(5))
+                    {
+                        <div class="state-report-row"><strong>@report.State.Name</strong><span>@report.UnitPresidentsAttended of @report.TotalUnitPresidents unit presidents</span><span class="status-pill @StatusClass(report.Status)">@StatusLabel(report.Status)</span></div>
+                    }
+                </div>
+            </section>
+        }
     }
 }
 
-<style>
-    .dashboard-header {
-        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-        color: white;
-        padding: 40px;
-        border-radius: 8px;
-        margin-bottom: 30px;
-    }
-
-    .dashboard-header h1 {
-        margin: 0 0 8px 0;
-        font-size: 32px;
-        font-weight: 700;
-    }
-
-    .dashboard-header .text-muted {
-        margin: 0;
-        opacity: 0.9;
-    }
-</style>
-
 @code {
     private AuthContext? CurrentUser;
+    private ReportingCycle? CurrentCycle;
+    private List<Report> UnitReports = [];
+    private List<StateReport> StateReports = [];
+    private string? LoadError;
+
+    private bool HasReportingAccess => CurrentUser is not null &&
+        (CurrentUser.IsDepartmentOfficer || CurrentUser.IsUnitPresident || CurrentUser.IsStateGS ||
+         CurrentUser.IsStatePresident || CurrentUser.IsNationalLeadership);
+    private bool CanViewStateReports => CurrentUser is not null &&
+        (CurrentUser.IsStateGS || CurrentUser.IsStatePresident || CurrentUser.IsNationalLeadership);
+    private int SubmittedCount => UnitReports.Count(report => report.Status != ReportStatus.Draft) +
+        StateReports.Count(report => report.Status != ReportStatus.Draft);
+    private int AttentionCount => CurrentUser switch
+    {
+        { IsNationalLeadership: true } => UnitReports.Count(report => report.Status == ReportStatus.SubmittedToNational) +
+            StateReports.Count(report => report.Status == ReportStatus.SubmittedToNational),
+        { IsStatePresident: true } => StateReports.Count(report => report.Status == ReportStatus.SubmittedToPresident) +
+            UnitReports.Count(report => report.Status == ReportStatus.SubmittedToState),
+        { IsUnitPresident: true } => UnitReports.Count(report => report.Status == ReportStatus.SubmittedToPresident),
+        { IsStateGS: true } => StateReports.Count(report => report.Status == ReportStatus.Draft),
+        _ => UnitReports.Count(report => report.Status is ReportStatus.Draft or ReportStatus.RejectedByPresident or ReportStatus.RejectedByState)
+    };
+    private string AttentionLabel => CurrentUser?.IsNationalLeadership == true ? "AWAITING NATIONAL" :
+        CurrentUser?.IsStatePresident == true ? "AWAITING STATE REVIEW" :
+        CurrentUser?.IsUnitPresident == true ? "AWAITING UNIT REVIEW" : "OPEN DRAFTS";
+    private string AttentionDescription => AttentionCount == 0 ? "No pending review in your scope" : "Items ready for your next action";
+    private string CycleLabel => CurrentCycle?.CycleMonth.ToUpperInvariant() ?? "MONTHLY REPORTING";
 
     protected override async Task OnInitializedAsync()
     {
         var amsaProvider = (AmsaAuthStateProvider)AuthStateProvider;
-        CurrentUser = amsaProvider.GetCurrentUser();
+        CurrentUser = await amsaProvider.GetCurrentUserAsync();
         if (CurrentUser == null)
         {
             Nav.NavigateTo("/login", forceLoad: true);
+            return;
         }
+
+        try
+        {
+            var cycles = await Workflow.GetCyclesAsync();
+            var today = DateTime.UtcNow.Date;
+            CurrentCycle = cycles.FirstOrDefault(cycle =>
+                    !cycle.IsLocked && today >= cycle.StartDate.Date && today <= cycle.SubmissionDeadline.Date)
+                ?? cycles.FirstOrDefault(cycle => !cycle.IsLocked && cycle.StartDate.Date > today)
+                ?? cycles.FirstOrDefault();
+            if (CurrentCycle is not null && HasReportingAccess)
+            {
+                UnitReports = (await Workflow.GetReportsAsync(CurrentUser, CurrentCycle.Id)).ToList();
+                if (CanViewStateReports)
+                {
+                    StateReports = (await Workflow.GetStateReportsAsync(CurrentUser, CurrentCycle.Id)).ToList();
+                }
+            }
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            LoadError = ex.Message;
+        }
+        catch (InvalidOperationException ex)
+        {
+            LoadError = ex.Message;
+        }
+    }
+
+    private static string StatusLabel(ReportStatus status) => status switch
+    {
+        ReportStatus.SubmittedToPresident => "Awaiting review",
+        ReportStatus.SubmittedToState => "State review",
+        ReportStatus.SubmittedToNational => "National review",
+        ReportStatus.RejectedByPresident or ReportStatus.RejectedByState => "Returned",
+        ReportStatus.Acknowledged => "Acknowledged",
+        _ => "Draft"
+    };
+
+    private static string StatusClass(ReportStatus status) => status switch
+    {
+        ReportStatus.Acknowledged => "is-complete",
+        ReportStatus.RejectedByPresident or ReportStatus.RejectedByState => "is-returned",
+        ReportStatus.Draft => "is-draft",
+        _ => "is-pending"
+    };
+
+    private string GetScopeDescription()
+    {
+        if (CurrentUser?.IsNationalLeadership == true) return "National scope";
+        if (CurrentUser?.IsStateGS == true || CurrentUser?.IsStatePresident == true)
+            return $"{CurrentUser.StateName} state";
+        if (CurrentUser?.IsUnitPresident == true || CurrentUser?.IsDepartmentOfficer == true)
+            return $"{CurrentUser.UnitCode} · {CurrentUser.StateName}";
+        return "Reporting scope";
     }
 
     private string GetRoleDescription()

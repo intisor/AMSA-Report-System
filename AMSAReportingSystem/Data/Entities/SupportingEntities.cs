@@ -7,7 +7,8 @@ public class ReportActivityLog
 {
     public int Id { get; set; }
     public int ReportId { get; set; }
-    public int ActionByMemberId { get; set; }
+    public int LegacyActionByMemberId { get; set; }
+    public Guid? ActionByMemberId { get; set; }
     public string Action { get; set; } = string.Empty; // "DepartmentSubmitted:Taleem", "PresidentApproved", etc.
     public string? Notes { get; set; }
     public DateTime ActionAt { get; set; } = DateTime.UtcNow;
@@ -27,7 +28,8 @@ public class ReportAttachment
     public string FilePath { get; set; } = string.Empty;
     public string FileType { get; set; } = string.Empty; // "image/jpeg", "application/pdf", etc.
     public long FileSizeBytes { get; set; }
-    public int UploadedByMemberId { get; set; }
+    public int LegacyUploadedByMemberId { get; set; }
+    public Guid? UploadedByMemberId { get; set; }
     public DateTime UploadedAt { get; set; } = DateTime.UtcNow;
 
     // Foreign key
@@ -40,7 +42,8 @@ public class ReportAttachment
 public class Notification
 {
     public int Id { get; set; }
-    public int RecipientMemberId { get; set; }
+    public int LegacyRecipientMemberId { get; set; }
+    public Guid? RecipientMemberId { get; set; }
     public NotificationType Type { get; set; }
     public string Title { get; set; } = string.Empty;
     public string Message { get; set; } = string.Empty;
