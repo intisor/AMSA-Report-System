@@ -13,29 +13,71 @@ builder.Services.AddRazorComponents()
 	.AddInteractiveServerComponents()
 	.AddInteractiveWebAssemblyComponents();
 
-// Add database context
-builder.Services.AddDbContext<AmsaReportingDbContext>(options =>
-	options.UseSqlServer(builder.Configuration.GetConnectionString("AmsaReportingDb") 
-		?? "Server=(localdb)\\mssqllocaldb;Database=AmsaReportingDb;Trusted_Connection=true;"));
+var reportingConnectionString = builder.Configuration.GetConnectionString("AmsaReportingDb");
+if (string.IsNullOrWhiteSpace(reportingConnectionString))
+	throw new InvalidOperationException(
+		"ConnectionStrings:AmsaReportingDb is required. Configure it for the current environment.");
+
+// Create short-lived contexts for Blazor event handlers and service operations.
+builder.Services.AddDbContextFactory<AmsaReportingDbContext>(options =>
+	options.UseSqlServer(reportingConnectionString));
+builder.Services.AddScoped<ReportWorkflowService>();
+builder.Services.AddScoped<ReportAttachmentService>();
+builder.Services
+	.AddOptions<ReportAttachmentOptions>()
+	.Bind(builder.Configuration.GetSection(ReportAttachmentOptions.SectionName))
+	.Validate(options => options.MaxFileSizeBytes is > 0 and <= 50 * 1024 * 1024,
+		"ReportAttachments:MaxFileSizeBytes must be between 1 byte and 50 MB.")
+	.ValidateOnStart();
+builder.Services.AddScoped<SyntheticReportingDataSeeder>();
+builder.Services
+	.AddOptions<ReportingCycleAutomationOptions>()
+	.Bind(builder.Configuration.GetSection(ReportingCycleAutomationOptions.SectionName))
+	.Validate(options => options.MonthsAhead is >= 0 and <= 12,
+		"ReportingCycleAutomation:MonthsAhead must be between 0 and 12.")
+	.Validate(options => options.DeadlineDaysAfterPeriod is >= 0 and <= 30,
+		"ReportingCycleAutomation:DeadlineDaysAfterPeriod must be between 0 and 30.")
+	.Validate(options => options.CheckIntervalHours is >= 1 and <= 24,
+		"ReportingCycleAutomation:CheckIntervalHours must be between 1 and 24.")
+	.ValidateOnStart();
+builder.Services.AddHostedService<ReportingCycleAutomationService>();
 
 // Configure AMSA API client options
-builder.Services.Configure<AmSaApiClientOptions>(
-	builder.Configuration.GetSection(AmSaApiClientOptions.SectionName));
+builder.Services
+	.AddOptions<TajneedApiClientOptions>()
+	.Bind(builder.Configuration.GetSection(TajneedApiClientOptions.SectionName))
+	.Validate(options => Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var baseUri) &&
+		(baseUri.Scheme == Uri.UriSchemeHttps ||
+		 (builder.Environment.IsDevelopment() && baseUri.Scheme == Uri.UriSchemeHttp)),
+		"TajneedApi:BaseUrl must be an absolute HTTPS URL, or HTTP for Development only.")
+	.Validate(options => !string.IsNullOrWhiteSpace(options.ApiVersion) &&
+		!options.ApiVersion.StartsWith('v'),
+		"TajneedApi:ApiVersion must be a version number such as 1.0.")
+	.Validate(options => options.RequestTimeoutSeconds > 0,
+		"TajneedApi:RequestTimeoutSeconds must be greater than zero.")
+	.ValidateOnStart();
 
-// Add typed HttpClient for AMSA API
-builder.Services.AddHttpClient<IAmSaApiClient, AmSaApiClient>((serviceProvider, client) =>
+// Add typed HttpClient for Tajneed API
+builder.Services.AddHttpClient<ITajneedApiClient, TajneedApiClient>((serviceProvider, client) =>
 	{
-		var options = serviceProvider.GetRequiredService<IOptions<AmSaApiClientOptions>>();
-		client.BaseAddress = new Uri(options.Value.BaseUrl);
+		var options = serviceProvider.GetRequiredService<IOptions<TajneedApiClientOptions>>();
+	client.BaseAddress = new Uri($"{options.Value.BaseUrl.TrimEnd('/')}/");
 		client.Timeout = TimeSpan.FromSeconds(options.Value.RequestTimeoutSeconds);
 	});
 
 // Add authentication services
-builder.Services.AddScoped<AmSaAuthService>();
+builder.Services.AddScoped<TajneedAuthService>();
 builder.Services.AddScoped<AuthenticationStateProvider, AmsaAuthStateProvider>();
 builder.Services.AddAuthorizationCore();
 
 var app = builder.Build();
+
+if (app.Environment.IsDevelopment() &&
+	app.Configuration.GetValue<bool>("SyntheticReportingData:Enabled"))
+{
+	using var scope = app.Services.CreateScope();
+	await scope.ServiceProvider.GetRequiredService<SyntheticReportingDataSeeder>().SeedAsync();
+}
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())

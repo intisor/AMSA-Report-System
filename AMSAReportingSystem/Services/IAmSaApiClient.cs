@@ -1,211 +1,131 @@
 namespace AMSAReportingSystem.Services;
 
-/// <summary>
-/// Client interface for AMSA API integration
-/// Provides methods to call all 9 AMSA API endpoints
-/// </summary>
-public interface IAmSaApiClient
+public interface ITajneedApiClient
 {
-    /// <summary>
-    /// Generate JWT token for member via app-to-app authentication
-    /// POST /api/auth/token
-    /// </summary>
-    Task<Result<TokenResponse>> GenerateTokenAsync(string mkanId, IEnumerable<string> requestedScopes, CancellationToken ct = default);
+    Task<Result<AuthenticationTokenResponse>> AuthenticateAsync(
+        string memberNo,
+        string password,
+        CancellationToken ct = default);
 
-    /// <summary>
-    /// Get member details by Member ID, including roles and hierarchy
-    /// GET /api/members/{memberId}
-    /// </summary>
-    Task<Result<MemberResponse>> GetMemberByIdAsync(int memberId, CancellationToken ct = default);
+    Task<Result<RefreshTokenResponse>> RefreshTokenAsync(
+        string refreshToken,
+        CancellationToken ct = default);
 
-    /// <summary>
-    /// Get member details by MKAN ID, including roles and hierarchy
-    /// GET /api/members/mkan/{mkanid}
-    /// </summary>
-    Task<Result<MemberResponse>> GetMemberByMkanAsync(string mkanId, CancellationToken ct = default);
+    Task<Result<UserProfileResponse>> GetCurrentUserProfileAsync(
+        string accessToken,
+        CancellationToken ct = default);
 
-    /// <summary>
-    /// Get all states with summary information
-    /// GET /api/states
-    /// </summary>
-    Task<Result<List<StateResponse>>> GetAllStatesAsync(CancellationToken ct = default);
+    Task<Result<PaginatedList<UserListItemResponse>>> GetUsersAsync(
+        string accessToken,
+        GetUsersRequest request,
+        CancellationToken ct = default);
 
-    /// <summary>
-    /// Get single state details
-    /// GET /api/states/{stateId}
-    /// </summary>
-    Task<Result<StateResponse>> GetStateByIdAsync(int stateId, CancellationToken ct = default);
+    Task<Result<StatesResponse>> GetStatesAsync(CancellationToken ct = default);
 
-    /// <summary>
-    /// Get all units in a specific state
-    /// GET /api/units/state/{stateId}
-    /// </summary>
-    Task<Result<List<UnitResponse>>> GetUnitsByStateAsync(int stateId, CancellationToken ct = default);
-
-    /// <summary>
-    /// Get single unit details with members and EXCO roles
-    /// GET /api/units/{unitId}
-    /// </summary>
-    Task<Result<UnitResponse>> GetUnitByIdAsync(int unitId, CancellationToken ct = default);
-
-    /// <summary>
-    /// Register new application (Admin only)
-    /// POST /api/auth/apps
-    /// </summary>
-    Task<Result<AppRegistrationResponse>> CreateAppAsync(CreateAppRequest request, CancellationToken ct = default);
-
-    /// <summary>
-    /// Get application registration details (Admin only)
-    /// GET /api/auth/apps/{appId}
-    /// </summary>
-    Task<Result<AppRegistrationResponse>> GetAppAsync(string appId, CancellationToken ct = default);
+    Task<Result<List<UnitResponse>>> GetUnitsAsync(CancellationToken ct = default);
 }
 
-/// <summary>
-/// Generic result wrapper for AMSA API responses
-/// Handles both success and error scenarios
-/// </summary>
-public class Result<T>
+public sealed record Result<T>(bool IsSuccess, T? Data, string? ErrorMessage, int? ErrorCode)
 {
-    public bool IsSuccess { get; set; }
-    public T? Data { get; set; }
-    public string? ErrorMessage { get; set; }
-    public int? ErrorCode { get; set; }
+    public static Result<T> Success(T data) => new(true, data, null, null);
 
-    public static Result<T> Success(T data) => new() { IsSuccess = true, Data = data };
-    public static Result<T> Failure(string message, int? code = null) => new() { IsSuccess = false, ErrorMessage = message, ErrorCode = code };
+    public static Result<T> Failure(string message, int? code = null) =>
+        new(false, default, message, code);
 }
 
-/// <summary>
-/// JWT token response from /api/auth/token
-/// </summary>
-public class TokenResponse
+public sealed class AuthenticationTokenResponse
 {
-    public required string Token { get; set; }
-    public required string TokenType { get; set; } = "Bearer";
-    public required int ExpiresIn { get; set; }
+    public string Name { get; init; } = string.Empty;
+    public string ChandaNo { get; init; } = string.Empty;
+    public string Unit { get; init; } = string.Empty;
+    public IReadOnlyList<string> Permissions { get; init; } = [];
+    public IReadOnlyList<string> Roles { get; init; } = [];
+    public string AccessToken { get; init; } = string.Empty;
+    public long ExpiresIn { get; init; }
+    public string TokenType { get; init; } = "Bearer";
+    public string Scope { get; init; } = string.Empty;
+    public string RefreshToken { get; init; } = string.Empty;
 }
 
-/// <summary>
-/// Member details response from /api/members/{id} and /api/members/mkan/{mkanid}
-/// </summary>
-public class MemberResponse
+public sealed class RefreshTokenResponse
 {
-    public int MemberId { get; set; }
-    public required string FirstName { get; set; }
-    public required string LastName { get; set; }
-    public required string Email { get; set; }
-    public string? Phone { get; set; }
-    public required string MkanId { get; set; }
-    
-    /// <summary>
-    /// Organizational hierarchy
-    /// </summary>
-    public required OrganizationHierarchyDto Hierarchy { get; set; }
-
-    /// <summary>
-    /// Roles assigned to member at various levels
-    /// Format: "DepartmentName:LevelType" e.g., "Taleem:DepartmentOfficer"
-    /// </summary>
-    public required List<RoleDto> Roles { get; set; }
+    public string AccessToken { get; init; } = string.Empty;
+    public long ExpiresIn { get; init; }
+    public string TokenType { get; init; } = "Bearer";
+    public string Scope { get; init; } = string.Empty;
+    public string RefreshToken { get; init; } = string.Empty;
 }
 
-/// <summary>
-/// Organizational hierarchy for member
-/// </summary>
-public class OrganizationHierarchyDto
+public sealed class UserProfileResponse
 {
-    public int UnitId { get; set; }
-    public required string UnitName { get; set; }
-    public int StateId { get; set; }
-    public required string StateName { get; set; }
-    public required string Country { get; set; } = "Nigeria"; // Always Nigeria
+    public Guid Id { get; init; }
+    public string MemberNo { get; init; } = string.Empty;
+    public DateTime Dob { get; init; }
+    public string FirstName { get; init; } = string.Empty;
+    public string LastName { get; init; } = string.Empty;
+    public string Email { get; init; } = string.Empty;
+    public string Unit { get; init; } = string.Empty;
+    public string Phone { get; init; } = string.Empty;
+    public string State { get; init; } = string.Empty;
+    public string? Level { get; init; }
+    public string Status { get; init; } = string.Empty;
+    public decimal? Cgpa { get; init; }
+    public string? CourseField { get; init; }
+    public bool ExchangeProgramInterest { get; init; }
+    public int? GraduationYear { get; init; }
+    public IReadOnlyList<UserRoleResponse> UserRoles { get; init; } = [];
 }
 
-/// <summary>
-/// Role information with department and level
-/// </summary>
-public class RoleDto
+public sealed class UserRoleResponse
 {
-    public required string DepartmentName { get; set; }
-    public required string LevelType { get; set; } // e.g., "DepartmentOfficer", "UnitPresident", "StateGS"
+    public Guid RoleId { get; init; }
+    public RoleResponse Role { get; init; } = new();
+    public string PermissionLevel { get; init; } = string.Empty;
 }
 
-/// <summary>
-/// State response from /api/states endpoints
-/// </summary>
-public class StateResponse
+public sealed class RoleResponse
 {
-    public int StateId { get; set; }
-    public required string StateName { get; set; }
-    public int UnitCount { get; set; }
-    public int MemberCount { get; set; }
-    public int ExcoCount { get; set; }
+    public string Name { get; init; } = string.Empty;
 }
 
-/// <summary>
-/// Unit response from /api/units endpoints
-/// </summary>
-public class UnitResponse
+public sealed class UserListItemResponse
 {
-    public int UnitId { get; set; }
-    public required string UnitName { get; set; }
-    public int StateId { get; set; }
-    public required string StateName { get; set; }
-    public int MemberCount { get; set; }
-    public int ExcoCount { get; set; }
-    
-    /// <summary>
-    /// Members in this unit
-    /// </summary>
-    public List<MemberSummaryDto>? Members { get; set; }
+    public Guid Id { get; init; }
+    public string MemberNo { get; init; } = string.Empty;
+    public string FirstName { get; init; } = string.Empty;
+    public string LastName { get; init; } = string.Empty;
+    public string Email { get; init; } = string.Empty;
+    public string Unit { get; init; } = string.Empty;
+    public string State { get; init; } = string.Empty;
+    public string Status { get; init; } = string.Empty;
 }
 
-/// <summary>
-/// Summary of a member in organizational context
-/// </summary>
-public class MemberSummaryDto
+public sealed class PaginatedList<T>
 {
-    public int MemberId { get; set; }
-    public required string FirstName { get; set; }
-    public required string LastName { get; set; }
-    public required string MkanId { get; set; }
-    public required string Email { get; set; }
-    
-    /// <summary>
-    /// Roles at this unit
-    /// </summary>
-    public List<RoleDto>? Roles { get; set; }
+    public IReadOnlyList<T> Items { get; init; } = [];
+    public long TotalItems { get; init; }
+    public int Page { get; init; }
+    public int PageSize { get; init; }
+    public long TotalPages { get; init; }
 }
 
-/// <summary>
-/// Request to create new application registration
-/// </summary>
-public class CreateAppRequest
+public sealed class GetUsersRequest
 {
-    public required string AppId { get; set; }
-    public required string AppName { get; set; }
-    public required List<string> AllowedScopes { get; set; }
+    public int Page { get; init; } = 1;
+    public int PageSize { get; init; } = 20;
+    public string? Keyword { get; init; }
+    public string? Unit { get; init; }
+    public string? State { get; init; }
 }
 
-/// <summary>
-/// Response from app registration endpoints
-/// </summary>
-public class AppRegistrationResponse
+public sealed class StatesResponse
 {
-    public required string AppId { get; set; }
-    public required string AppName { get; set; }
-    public required string AppSecretHash { get; set; }
-    public required List<string> AllowedScopes { get; set; }
-    public DateTime CreatedAt { get; set; }
+    public IReadOnlyList<string> States { get; init; } = [];
 }
 
-/// <summary>
-/// Error response from AMSA API (when applicable)
-/// </summary>
-public class ErrorResponse
+public sealed class UnitResponse
 {
-    public required string Message { get; set; }
-    public int? Code { get; set; }
-    public Dictionary<string, string[]>? Errors { get; set; }
+    public string Name { get; init; } = string.Empty;
+    public string Code { get; init; } = string.Empty;
+    public string? Description { get; init; }
 }
