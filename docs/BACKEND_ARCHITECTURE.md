@@ -722,7 +722,7 @@ builder.Services
     .AddScoped<IAnalyticsApiService, AnalyticsApiService>()
     
     // Authentication
-    .AddScoped<IAuthService, AmSAAuthService>()  // Real AMSA API
+    .AddScoped<IAuthService, TajneedAuthService>()  // Official Tajneed API
     .AddScoped<IUserContextService, UserContextService>()
     
     // Caching
