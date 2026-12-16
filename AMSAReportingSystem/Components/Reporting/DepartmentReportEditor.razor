@@ -1,0 +1,75 @@
+@using AMSAReportingSystem.Data.Entities
+@using AMSAReportingSystem.Services
+
+<EditForm Model="Input" OnValidSubmit="SaveDraftAsync">
+    <div class="row g-3">
+        @switch (Input.Department)
+        {
+            case DepartmentType.Taleem:
+                <div class="col-md-4"><label class="form-label">Average attendance</label><InputNumber class="form-control" @bind-Value="Input.AverageAttendanceCount" /></div>
+                <div class="col-md-4"><label class="form-label">Total members</label><InputNumber class="form-control" @bind-Value="Input.TotalMemberCount" /></div>
+                <div class="col-md-4"><label class="form-label">Sessions organized</label><InputNumber class="form-control" @bind-Value="Input.SessionsOrganized" /></div>
+                <div class="col-md-4"><label class="form-label">Session duration (minutes)</label><InputNumber class="form-control" @bind-Value="Input.SessionDurationMinutes" /></div>
+                <div class="col-md-4"><label class="form-label">Monthly tests</label><InputNumber class="form-control" @bind-Value="Input.MonthlyTestCount" /></div>
+                <div class="col-12"><label class="form-label">Reason for attendance below threshold</label><InputTextArea class="form-control" @bind-Value="Input.AttendanceBelowThresholdReason" /></div>
+                break;
+            case DepartmentType.Tabligh:
+                <div class="col-12"><label class="form-label">Activities and dates</label><InputTextArea class="form-control" @bind-Value="Input.ActivitiesDetail" /></div>
+                <div class="col-md-6"><label class="form-label">Purpose</label><InputTextArea class="form-control" @bind-Value="Input.Purpose" /></div>
+                <div class="col-md-6"><label class="form-label">Beneficiaries</label><InputTextArea class="form-control" @bind-Value="Input.Beneficiaries" /></div>
+                <div class="col-md-4"><label class="form-label">Attendance count</label><InputNumber class="form-control" @bind-Value="Input.AttendanceCount" /></div>
+                <div class="col-md-8 form-check ms-2"><InputCheckbox class="form-check-input" @bind-Value="Input.HasOnCampusActivity" /><label class="form-check-label ms-2">On-campus activity held</label></div>
+                break;
+            case DepartmentType.Welfare:
+                <div class="col-md-6"><label class="form-label">Programs</label><InputNumber class="form-control" @bind-Value="Input.ProgramCount" /></div>
+                <div class="col-md-6"><label class="form-label">Participants</label><InputNumber class="form-control" @bind-Value="Input.ParticipantCount" /></div>
+                <div class="col-12"><label class="form-label">Activities and dates</label><InputTextArea class="form-control" @bind-Value="Input.ActivitiesWithDates" /></div>
+                <div class="col-12"><label class="form-label">Brief report</label><InputTextArea class="form-control" @bind-Value="Input.BriefReport" /></div>
+                break;
+            case DepartmentType.Sport:
+                <div class="col-12"><label class="form-label">Games played and dates</label><InputTextArea class="form-control" @bind-Value="Input.GamesPlayed" /></div>
+                <div class="col-md-4"><label class="form-label">Member participants</label><InputNumber class="form-control" @bind-Value="Input.MemberParticipantCount" /></div>
+                <div class="col-md-4"><label class="form-label">Non-member participants</label><InputNumber class="form-control" @bind-Value="Input.NonMemberParticipantCount" /></div>
+                <div class="col-md-4"><label class="form-label">Total members</label><InputNumber class="form-control" @bind-Value="Input.SportTotalMemberCount" /></div>
+                break;
+            case DepartmentType.Finance:
+                <div class="col-md-6"><label class="form-label">Dues collected</label><InputNumber class="form-control" @bind-Value="Input.DuesCollected" /></div>
+                <div class="col-md-6"><label class="form-label">Expected dues</label><InputNumber class="form-control" @bind-Value="Input.ExpectedDuesAmount" /></div>
+                <div class="col-12"><label class="form-label">Reason for outstanding dues</label><InputTextArea class="form-control" @bind-Value="Input.DefaultersReason" /></div>
+                break;
+            case DepartmentType.Health:
+                <div class="col-12"><label class="form-label">Activities and dates</label><InputTextArea class="form-control" @bind-Value="Input.HealthActivitiesWithDates" /></div>
+                <div class="col-md-6"><label class="form-label">Beneficiaries</label><InputNumber class="form-control" @bind-Value="Input.HealthBeneficiaryCount" /></div>
+                break;
+            case DepartmentType.SecondarySchool:
+                <div class="col-md-6 form-check ms-2"><InputCheckbox class="form-check-input" @bind-Value="Input.AttendedJamaatMeeting" /><label class="form-check-label ms-2">Attended Jamaat meeting</label></div>
+                <div class="col-12"><label class="form-label">Parent support efforts</label><InputTextArea class="form-control" @bind-Value="Input.ParentSupportEfforts" /></div>
+                <div class="col-12"><label class="form-label">Jambite participation</label><InputTextArea class="form-control" @bind-Value="Input.JambiteParticipation" /></div>
+                break;
+            case DepartmentType.Tajneed:
+                <div class="col-md-6 form-check ms-2"><InputCheckbox class="form-check-input" @bind-Value="Input.HasAccurateTajneed" /><label class="form-check-label ms-2">Tajneed records are accurate</label></div>
+                <div class="col-12"><label class="form-label">Improvement efforts</label><InputTextArea class="form-control" @bind-Value="Input.ImprovementEfforts" /></div>
+                <div class="col-12"><label class="form-label">Accuracy plans</label><InputTextArea class="form-control" @bind-Value="Input.AccuracyPlans" /></div>
+                break;
+            case DepartmentType.General:
+                <div class="col-12"><label class="form-label">Challenges faced</label><InputTextArea class="form-control" @bind-Value="Input.ChallengesFaced" /></div>
+                <div class="col-12"><label class="form-label">Other activities</label><InputTextArea class="form-control" @bind-Value="Input.OtherActivities" /></div>
+                break;
+        }
+
+        <div class="col-12"><label class="form-label">Additional notes</label><InputTextArea class="form-control" @bind-Value="Input.Notes" /></div>
+    </div>
+    <div class="d-flex gap-2 mt-3">
+        <button class="btn btn-outline-primary" type="submit" disabled="@Saving">Save draft</button>
+        <button class="btn btn-primary" type="button" @onclick="SubmitAsync" disabled="@Saving">Submit department report</button>
+    </div>
+</EditForm>
+
+@code {
+    [Parameter, EditorRequired] public DepartmentReportInput Input { get; set; } = null!;
+    [Parameter] public EventCallback<DepartmentReportSaveRequest> OnSave { get; set; }
+    [Parameter] public bool Saving { get; set; }
+
+    private Task SaveDraftAsync() => OnSave.InvokeAsync(new DepartmentReportSaveRequest(Input, false));
+    private Task SubmitAsync() => OnSave.InvokeAsync(new DepartmentReportSaveRequest(Input, true));
+}

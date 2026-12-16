@@ -1,0 +1,295 @@
+@page "/members"
+@using AMSAReportingSystem.Services
+@inject AuthenticationStateProvider AuthStateProvider
+@inject ITajneedApiClient ApiClient
+@inject NavigationManager Nav
+<PageTitle>Member Directory - AMSA Reporting System</PageTitle>
+
+<div class="container py-4">
+    <h1 class="h3 mb-3">Member Directory</h1>
+
+    @if (CurrentUser is null)
+    {
+        <div class="alert alert-warning">Loading your account...</div>
+    }
+    else if (!CurrentUser.CanViewUsers)
+    {
+        <div class="alert alert-danger" role="alert">
+            Your Tajneed account does not have permission to view members.
+        </div>
+    }
+    else
+    {
+        <div class="alert alert-info" role="note">
+            This directory lists Tajneed user accounts. It is not verified as a complete membership roster.
+        </div>
+
+        <form class="card card-body mb-3" @onsubmit="SearchAsync" @onsubmit:preventDefault>
+            <div class="row g-3 align-items-end">
+                <div class="col-md-4">
+                    <label class="form-label" for="member-search">Search members</label>
+                    <input id="member-search" class="form-control" @bind="Keyword" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label" for="state-filter">State</label>
+                    <select id="state-filter" class="form-select" @bind="SelectedState">
+                        <option value="">All states</option>
+                        @foreach (var state in States)
+                        {
+                            <option value="@state">@state</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label" for="unit-filter">Unit</label>
+                    <select id="unit-filter" class="form-select" @bind="SelectedUnit">
+                        <option value="">All units</option>
+                        @foreach (var unit in Units)
+                        {
+                            <option value="@unit.Code">@unit.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-2 d-grid">
+                    <button class="btn btn-primary" type="submit" disabled="@IsLoading">Search</button>
+                </div>
+            </div>
+        </form>
+
+        @if (!string.IsNullOrEmpty(ReferenceDataError))
+        {
+            <div class="alert alert-warning" role="alert">@ReferenceDataError</div>
+        }
+
+        @if (!string.IsNullOrEmpty(ErrorMessage))
+        {
+            <div class="alert alert-danger" role="alert">@ErrorMessage</div>
+        }
+
+        @if (IsLoading)
+        {
+            <p role="status">Loading members...</p>
+        }
+        else if (MemberItems.Count == 0)
+        {
+            @if (string.IsNullOrEmpty(ErrorMessage))
+            {
+                <div class="alert alert-info">No members match these filters.</div>
+            }
+        }
+        else
+        {
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <span>@TotalItems member(s)</span>
+                <span>Page @Page of @Math.Max(TotalPages, 1)</span>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-striped table-hover align-middle">
+                    <thead>
+                        <tr>
+                            <th scope="col">Member number</th>
+                            <th scope="col">Name</th>
+                            <th scope="col">Email</th>
+                            <th scope="col">Unit</th>
+                            <th scope="col">State</th>
+                            <th scope="col">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var member in MemberItems)
+                        {
+                            <tr>
+                                <td>@member.MemberNo</td>
+                                <td>@member.FirstName @member.LastName</td>
+                                <td>@member.Email</td>
+                                <td>@GetUnitName(member.Unit)</td>
+                                <td>@member.State</td>
+                                <td>@member.Status</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="d-flex justify-content-between">
+                <button class="btn btn-outline-secondary"
+                        disabled="@(IsLoading || Page <= 1)"
+                        @onclick="PreviousPageAsync">
+                    Previous
+                </button>
+                <button class="btn btn-outline-secondary"
+                        disabled="@(IsLoading || Page >= TotalPages)"
+                        @onclick="NextPageAsync">
+                    Next
+                </button>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    private const int PageSize = 20;
+
+    private AuthContext? CurrentUser;
+    private IReadOnlyList<UserListItemResponse> MemberItems = [];
+    private IReadOnlyList<string> States = [];
+    private IReadOnlyList<UnitResponse> Units = [];
+    private string? Keyword;
+    private string? SelectedState;
+    private string? SelectedUnit;
+    private string? ErrorMessage;
+    private string? ReferenceDataError;
+    private bool IsLoading;
+    private int Page = 1;
+    private long TotalItems;
+    private long TotalPages;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authProvider = (AmsaAuthStateProvider)AuthStateProvider;
+        CurrentUser = await authProvider.GetCurrentUserAsync();
+
+        if (CurrentUser is null || !CurrentUser.IsAuthenticated)
+        {
+            Nav.NavigateTo("/login", forceLoad: true);
+            return;
+        }
+
+        if (!CurrentUser.CanViewUsers)
+        {
+            return;
+        }
+
+        await LoadReferenceDataAsync();
+        await LoadMembersAsync();
+    }
+
+    private async Task LoadReferenceDataAsync()
+    {
+        var statesTask = ApiClient.GetStatesAsync();
+        var unitsTask = ApiClient.GetUnitsAsync();
+        await Task.WhenAll(statesTask, unitsTask);
+
+        var errors = new List<string>();
+        var statesResult = await statesTask;
+        if (statesResult.IsSuccess && statesResult.Data is not null)
+        {
+            States = statesResult.Data.States;
+        }
+        else
+        {
+            errors.Add(statesResult.ErrorMessage ?? "Unable to load states.");
+        }
+
+        var unitsResult = await unitsTask;
+        if (unitsResult.IsSuccess && unitsResult.Data is not null)
+        {
+            Units = unitsResult.Data;
+        }
+        else
+        {
+            errors.Add(unitsResult.ErrorMessage ?? "Unable to load units.");
+        }
+
+        ReferenceDataError = errors.Count == 0
+            ? null
+            : string.Join(" ", errors);
+    }
+
+    private Task SearchAsync()
+    {
+        Page = 1;
+        return LoadMembersAsync();
+    }
+
+    private string GetUnitName(string unitCode) =>
+        Units.FirstOrDefault(unit => unit.Code.Equals(unitCode, StringComparison.OrdinalIgnoreCase))?.Name
+        ?? unitCode;
+
+    private Task PreviousPageAsync()
+    {
+        if (Page > 1)
+        {
+            Page--;
+        }
+
+        return LoadMembersAsync();
+    }
+
+    private Task NextPageAsync()
+    {
+        if (Page < TotalPages)
+        {
+            Page++;
+        }
+
+        return LoadMembersAsync();
+    }
+
+    private async Task LoadMembersAsync()
+    {
+        var authProvider = (AmsaAuthStateProvider)AuthStateProvider;
+        CurrentUser = await authProvider.GetCurrentUserAsync();
+        if (CurrentUser is null)
+        {
+            Nav.NavigateTo("/login", forceLoad: true);
+            return;
+        }
+
+        IsLoading = true;
+        ErrorMessage = null;
+
+        try
+        {
+            var result = await ApiClient.GetUsersAsync(
+                CurrentUser.AccessToken,
+                new GetUsersRequest
+                {
+                    Page = Page,
+                    PageSize = PageSize,
+                    Keyword = Keyword,
+                    State = SelectedState,
+                    Unit = SelectedUnit
+                });
+
+            if (!result.IsSuccess && result.ErrorCode == 401)
+            {
+                CurrentUser = await authProvider.GetCurrentUserAsync(forceRefresh: true);
+                if (CurrentUser is null)
+                {
+                    Nav.NavigateTo("/login", forceLoad: true);
+                    return;
+                }
+
+                result = await ApiClient.GetUsersAsync(
+                    CurrentUser.AccessToken,
+                    new GetUsersRequest
+                    {
+                        Page = Page,
+                        PageSize = PageSize,
+                        Keyword = Keyword,
+                        State = SelectedState,
+                        Unit = SelectedUnit
+                    });
+            }
+
+            if (!result.IsSuccess || result.Data is null)
+            {
+                MemberItems = [];
+                TotalItems = 0;
+                TotalPages = 0;
+                ErrorMessage = result.ErrorMessage ?? "Unable to load members.";
+                return;
+            }
+
+            MemberItems = result.Data.Items;
+            TotalItems = result.Data.TotalItems;
+            TotalPages = result.Data.TotalPages;
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+}
