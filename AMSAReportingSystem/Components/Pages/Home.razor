@@ -20,43 +20,40 @@
                         AMSA Reporting System
                     </h1>
                     <p class="lead text-muted mb-4">
-                        Streamlined monthly reporting for all MSSA/AMSA units across Nigeria
-                    </p>
-                    <p class="text-secondary mb-5">
-                        Submit reports, track compliance, and monitor organizational performance
+                        A reporting workspace for MSSA/AMSA units across Nigeria
                     </p>
                 </div>
 
                 <div class="card shadow-lg border-0 mb-4">
                     <div class="card-body p-5">
-                        <h4 class="card-title mb-4 text-center">Key Features</h4>
+                        <h4 class="card-title mb-4 text-center">Current integration status</h4>
                         <div class="row g-3">
                             <div class="col-md-6">
                                 <div class="feature-item">
-                                    <div style="font-size: 2rem; margin-bottom: 10px;">📤</div>
-                                    <h6>Monthly Submissions</h6>
-                                    <small class="text-muted">Report on 9 departments</small>
+                                    <div style="font-size: 2rem; margin-bottom: 10px;">🔐</div>
+                                    <h6>Tajneed sign-in</h6>
+                                    <small class="text-muted">Member account authentication is connected</small>
                                 </div>
                             </div>
                             <div class="col-md-6">
                                 <div class="feature-item">
-                                    <div style="font-size: 2rem; margin-bottom: 10px;">✅</div>
-                                    <h6>Compliance Tracking</h6>
-                                    <small class="text-muted">Real-time validation</small>
+                                    <div style="font-size: 2rem; margin-bottom: 10px;">👥</div>
+                                    <h6>Member accounts</h6>
+                                    <small class="text-muted">Permission-scoped Tajneed account search is connected</small>
                                 </div>
                             </div>
                             <div class="col-md-6">
                                 <div class="feature-item">
-                                    <div style="font-size: 2rem; margin-bottom: 10px;">🔄</div>
-                                    <h6>Multi-Level Approvals</h6>
-                                    <small class="text-muted">Officer → President → State → National</small>
+                                    <div style="font-size: 2rem; margin-bottom: 10px;">📝</div>
+                                    <h6>Report submissions</h6>
+                                    <small class="text-muted">Nine department reports can be drafted and submitted during an open cycle</small>
                                 </div>
                             </div>
                             <div class="col-md-6">
                                 <div class="feature-item">
                                     <div style="font-size: 2rem; margin-bottom: 10px;">📊</div>
-                                    <h6>Analytics Dashboard</h6>
-                                    <small class="text-muted">State and national insights</small>
+                                    <h6>Approvals and analytics</h6>
+                                    <small class="text-muted">Unit, state, and national review is connected; analytics are not available yet</small>
                                 </div>
                             </div>
                         </div>
@@ -70,9 +67,7 @@
                 </div>
 
                 <p class="text-center text-muted mt-4 small">
-                    Test Credentials Available:
-                    <br>
-                    Officer: 10001 | President: 10002 | State GS: 20001 | National: 30001
+                    Sign in with your AMSA Tajneed member number and account password.
                 </p>
             </div>
         </div>
@@ -122,7 +117,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         var amsaProvider = (AmsaAuthStateProvider)AuthStateProvider;
-        CurrentUser = amsaProvider.GetCurrentUser();
+        CurrentUser = await amsaProvider.GetCurrentUserAsync();
 
         if (CurrentUser?.IsAuthenticated ?? false)
         {

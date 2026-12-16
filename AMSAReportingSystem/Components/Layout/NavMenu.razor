@@ -1,57 +1,74 @@
 ﻿@using System.Security.Claims
 @using Microsoft.AspNetCore.Components.Authorization
 @using AMSAReportingSystem.Services
+@implements IDisposable
 @inject AuthenticationStateProvider AuthStateProvider
 @inject NavigationManager Nav
 
-<ul class="navbar-nav ms-auto">
-    @if (CurrentUser?.IsAuthenticated ?? false)
+<nav class="workspace-nav" aria-label="Main navigation">
+    @if (CurrentUser is { IsAuthenticated: true } user)
     {
-        <li class="nav-item">
-            <a class="nav-link" href="/dashboard">Dashboard</a>
-        </li>
+        <div class="nav-section-label">WORKSPACE</div>
+        <NavLink class="workspace-link" href="/dashboard" Match="NavLinkMatch.All" @onclick="OnNavigate">
+            <span class="nav-marker" aria-hidden="true"></span><span>Overview</span>
+        </NavLink>
 
-        @if (CurrentUser?.IsDepartmentOfficer ?? false)
+           @if (user.IsDepartmentOfficer ||
+               user.IsUnitPresident ||
+               user.IsStateGS ||
+               user.IsStatePresident ||
+               user.IsNationalLeadership)
         {
-            <li class="nav-item">
-                <a class="nav-link" href="/report/taleem">My Report</a>
-            </li>
+            <NavLink class="workspace-link" href="/reports" @onclick="OnNavigate">
+                <span class="nav-marker" aria-hidden="true"></span><span>Reports</span>
+            </NavLink>
         }
 
-        <li class="nav-item dropdown">
-            <a class="nav-link dropdown-toggle" href="#" id="userMenu" role="button" data-bs-toggle="dropdown" aria-expanded="false">
-                <strong>@CurrentUser?.FirstName</strong> 
-                <span class="badge bg-light text-dark ms-2">@GetRoleLabel()</span>
-            </a>
-            <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="userMenu">
-                <li><span class="dropdown-item-text">@CurrentUser?.FullName</span></li>
-                <li><hr class="dropdown-divider"></li>
-                <li><a class="dropdown-item" href="#" @onclick="LogoutAsync">Logout</a></li>
-            </ul>
-        </li>
+        @if (user.CanViewUsers)
+        {
+            <div class="nav-section-label nav-section-spaced">DIRECTORY</div>
+            <NavLink class="workspace-link" href="/members" @onclick="OnNavigate">
+                <span class="nav-marker" aria-hidden="true"></span><span>Members</span>
+            </NavLink>
+        }
+
+        <div class="sidebar-account">
+            <div class="account-avatar" aria-hidden="true">@GetInitials()</div>
+            <div class="account-details"><strong>@user.FullName</strong><span>@GetRoleLabel()</span></div>
+            <button class="account-logout" type="button" title="Sign out" aria-label="Sign out" @onclick="LogoutAsync">Sign out</button>
+        </div>
     }
-    else
-    {
-        <li class="nav-item">
-            <a class="nav-link btn btn-outline-light px-3" href="/login">Login</a>
-        </li>
-    }
-</ul>
+</nav>
 
 @code {
+    [Parameter] public EventCallback OnNavigate { get; set; }
+
     private AuthContext? CurrentUser;
 
     protected override void OnInitialized()
     {
         var amsaProvider = (AmsaAuthStateProvider)AuthStateProvider;
         CurrentUser = amsaProvider.GetCurrentUser();
+        AuthStateProvider.AuthenticationStateChanged += OnAuthenticationStateChanged;
     }
 
-    private async Task LogoutAsync(MouseEventArgs e)
+    private void OnAuthenticationStateChanged(Task<AuthenticationState> authenticationStateTask)
+    {
+        CurrentUser = ((AmsaAuthStateProvider)AuthStateProvider).GetCurrentUser();
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private async Task LogoutAsync()
     {
         var amsaProvider = (AmsaAuthStateProvider)AuthStateProvider;
         await amsaProvider.LogoutAsync();
+        await OnNavigate.InvokeAsync();
         Nav.NavigateTo("/login", forceLoad: true);
+    }
+
+    public void Dispose()
+    {
+        AuthStateProvider.AuthenticationStateChanged -= OnAuthenticationStateChanged;
     }
 
     private string GetRoleLabel()
@@ -67,6 +84,14 @@
         else if (CurrentUser?.IsNationalLeadership ?? false)
             return "National";
         return "User";
+    }
+
+    private string GetInitials()
+    {
+        if (CurrentUser is null) return "A";
+        var first = CurrentUser.FirstName.FirstOrDefault();
+        var last = CurrentUser.LastName.FirstOrDefault();
+        return string.Concat(first, last).ToUpperInvariant();
     }
 }
 
