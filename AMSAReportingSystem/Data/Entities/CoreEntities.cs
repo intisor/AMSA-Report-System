@@ -45,7 +45,8 @@ public class Unit
     public int Id { get; set; }
     public string Name { get; set; } = string.Empty; // "Ilorin Unit", "Lagos Unit", etc.
     public int StateId { get; set; }
-    public int AmsaDbUnitId { get; set; } // Reference to external AmsaDB
+    public string? TajneedUnitCode { get; set; }
+    public int LegacyAmsaDbUnitId { get; set; }
     public string PresidentName { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
@@ -71,21 +72,25 @@ public class Report
     
     // Submission tracking
     public DateTime? SubmittedToPresidentAt { get; set; }
-    public int? SubmittedByMemberId { get; set; }
+    public int? LegacySubmittedByMemberId { get; set; }
+    public Guid? SubmittedByMemberId { get; set; }
     
     // Presidential approval
     public DateTime? ApprovedByPresidentAt { get; set; }
-    public int? ApprovedByPresidentMemberId { get; set; }
+    public int? LegacyApprovedByPresidentMemberId { get; set; }
+    public Guid? ApprovedByPresidentMemberId { get; set; }
     public string? PresidentialNotes { get; set; }
     
     // State GS approval
     public DateTime? ApprovedByStateAt { get; set; }
-    public int? ApprovedByStateMemberId { get; set; }
+    public int? LegacyApprovedByStateMemberId { get; set; }
+    public Guid? ApprovedByStateMemberId { get; set; }
     public string? StateNotes { get; set; }
     
     // National acknowledgment
     public DateTime? AcknowledgedByNationalAt { get; set; }
-    public int? AcknowledgedByNationalMemberId { get; set; }
+    public int? LegacyAcknowledgedByNationalMemberId { get; set; }
+    public Guid? AcknowledgedByNationalMemberId { get; set; }
     public string? NationalNotes { get; set; }
     
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
@@ -112,7 +117,8 @@ public class DepartmentReport
     public bool IsSubmitted { get; set; } = false;
     public bool IsCompliant { get; set; } = false;
     public DateTime? SubmittedAt { get; set; }
-    public int? SubmittedByMemberId { get; set; }
+    public int? LegacySubmittedByMemberId { get; set; }
+    public Guid? SubmittedByMemberId { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 
@@ -129,4 +135,5 @@ public class DepartmentReport
     public SecondarySchoolReport? SecondarySchoolReport { get; set; }
     public TajneedReport? TajneedReport { get; set; }
     public GeneralReport? GeneralReport { get; set; }
+    public ICollection<ReportAttachment> Attachments { get; set; } = new List<ReportAttachment>();
 }

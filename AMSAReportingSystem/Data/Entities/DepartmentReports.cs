@@ -20,7 +20,7 @@ public class TaleemReport
 
     // Computed compliance properties
     public bool IsSessionsCompliant => SessionsOrganized >= 4;
-    public bool IsAttendanceCompliant => TotalMemberCount > 0 && (AverageAttendanceCount * 100 / TotalMemberCount) >= 75;
+    public bool IsAttendanceCompliant => TotalMemberCount > 0 && (AverageAttendanceCount * 100m / TotalMemberCount) >= 75;
     public bool IsOverallCompliant => IsSessionsCompliant && IsAttendanceCompliant;
 
     // Foreign key
@@ -91,7 +91,7 @@ public class SportReport
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 
     // Computed compliance property
-    public bool IsAttendanceCompliant => TotalMemberCount > 0 && (MemberParticipantCount * 100 / TotalMemberCount) >= 75;
+    public bool IsAttendanceCompliant => TotalMemberCount > 0 && (MemberParticipantCount * 100m / TotalMemberCount) >= 75;
 
     // Foreign key
     public DepartmentReport DepartmentReport { get; set; } = null!;

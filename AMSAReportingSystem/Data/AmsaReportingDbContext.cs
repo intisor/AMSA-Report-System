@@ -5,6 +5,8 @@ namespace AMSAReportingSystem.Data;
 
 public class AmsaReportingDbContext : DbContext
 {
+    private static readonly DateTime SeedDataTimestamp = new(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
     public AmsaReportingDbContext(DbContextOptions<AmsaReportingDbContext> options) 
         : base(options)
     {
@@ -88,7 +90,10 @@ public class AmsaReportingDbContext : DbContext
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Name).IsRequired().HasMaxLength(200);
             entity.Property(e => e.PresidentName).IsRequired().HasMaxLength(200);
-            entity.HasIndex(e => e.AmsaDbUnitId).IsUnique();
+            entity.Property(e => e.TajneedUnitCode).HasMaxLength(50);
+            entity.HasIndex(e => e.TajneedUnitCode)
+                .IsUnique()
+                .HasFilter("[TajneedUnitCode] IS NOT NULL");
             entity.HasMany(e => e.Reports)
                 .WithOne(r => r.Unit)
                 .HasForeignKey(r => r.UnitId)
@@ -327,21 +332,12 @@ public class AmsaReportingDbContext : DbContext
             new State { Id = 36, Name = "Yobe", Abbreviation = "YB" },
             new State { Id = 37, Name = "Zamfara", Abbreviation = "ZM" }
         };
-        modelBuilder.Entity<State>().HasData(states);
+        foreach (var state in states)
+        {
+            state.CreatedAt = SeedDataTimestamp;
+            state.UpdatedAt = SeedDataTimestamp;
+        }
 
-        // Seed a sample reporting cycle for January 2025
-        modelBuilder.Entity<ReportingCycle>().HasData(
-            new ReportingCycle
-            {
-                Id = 1,
-                CycleMonth = "January 2025",
-                StartDate = new DateTime(2025, 1, 1),
-                EndDate = new DateTime(2025, 1, 31),
-                SubmissionDeadline = new DateTime(2025, 2, 7),
-                IsLocked = false,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            }
-        );
+        modelBuilder.Entity<State>().HasData(states);
     }
 }
